@@ -8,6 +8,7 @@
 #include <vector>
 #include "Plano.h"
 #include <pthread.h>
+#include <string>
 
 #if _MSC_VER > 1000
 #pragma once
@@ -15,6 +16,7 @@
 
 #include "Esfera.h"
 #include "Raqueta.h"
+#include "Socket.h"
 
 class CMundoServidor 
 {
@@ -28,6 +30,9 @@ public:
 	void OnTimer(int value);
 	void OnDraw();	
 	void RecibeComandosJugador();
+	
+	void GestionaConexiones();
+	void RecibeComandosJugador(int indice);
 
 	Esfera esfera;
 	std::vector<Plano> paredes;
@@ -41,10 +46,15 @@ public:
 	
 	int fd;
 	
-	int fdServidorCliente;
-	int fdClienteServidor;
 	
 	pthread_t thid1;
+	
+	pthread_t thidConexiones;
+	
+	Socket servidor;
+	
+	std::vector<Socket> conexiones;
+	std::vector<std::string> nombres;
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)

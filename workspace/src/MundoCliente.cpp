@@ -27,9 +27,7 @@ CMundoCliente::CMundoCliente()
 
 CMundoCliente::~CMundoCliente()
 {
-	close(fdServidorCliente);
-	close(fdClienteServidor);
-	unlink("/tmp/fifo_cliente_servidor");
+	conexion.Close();
 }
 
 void CMundoCliente::InitGL()
@@ -124,10 +122,9 @@ void CMundoCliente::OnDraw()
 
 void CMundoCliente::OnTimer(int value)
 {
-	char cad[200];
-
-	// recibir estado del juego desde el servidor
-	read(fdServidorCliente, cad, sizeof(cad));
+        char cad[200];
+        
+        conexion.Receive(cad, sizeof(cad));
 
 	sscanf(cad,
 		"%f %f %f %f %f %f %f %f %f %f %d %d",
@@ -143,7 +140,8 @@ void CMundoCliente::OnTimer(int value)
 		&jugador2.y2,
 		&puntos1,
 		&puntos2);
-
+        
+        /* CODIGO CORRESPONDIENTE A LA VERSION CON BOT
 	// compartir el estado recibido con el bot
 	datos->esfera = esfera;
 	datos->raqueta1 = jugador1;
@@ -153,6 +151,7 @@ void CMundoCliente::OnTimer(int value)
 		OnKeyboardDown('w', 0, 0);
 	else if (datos->accion == -1)
 		OnKeyboardDown('s', 0, 0);
+	*/
 }
 
 void CMundoCliente::OnKeyboardDown(unsigned char key, int x, int y)
@@ -160,34 +159,27 @@ void CMundoCliente::OnKeyboardDown(unsigned char key, int x, int y)
 	char cad[100];
 
 	sprintf(cad, "%c", key);
-	write(fdClienteServidor, cad, strlen(cad) + 1);
+	conexion.Send(cad, strlen(cad)+1);
+	
 }
 
 void CMundoCliente::Init()
 {
-    // Crear primero la FIFO cliente -> servidor
-    unlink("/tmp/fifo_cliente_servidor");
 
-    if (mkfifo("/tmp/fifo_cliente_servidor", 0666) < 0)
-    {
-        perror("Error al crear la FIFO cliente-servidor");
-    }
+char nombre[100];
+char ip[] = "127.0.0.1";
+int puerto = 2000;
 
-    // Abrir la FIFO servidor -> cliente en lectura
-    fdServidorCliente = open("/tmp/fifo_servidor_cliente", O_RDONLY);
+printf("Introduce tu nombre: ");
+scanf("%99s", nombre);
 
-    if (fdServidorCliente < 0)
-    {
-        perror("Error al abrir la FIFO servidor-cliente");
-    }
+if (conexion.Connect(ip, puerto) == SOCKET_ERROR)
+{
+  perror("Error al conectar con el servidor");
+  exit(1);
+}
 
-    // Abrir la FIFO cliente -> servidor en escritura
-    fdClienteServidor = open("/tmp/fifo_cliente_servidor", O_WRONLY);
-
-    if (fdClienteServidor < 0)
-    {
-        perror("Error al abrir la FIFO cliente-servidor");
-    }
+conexion.Send(nombre, strlen(nombre) + 1);
 
 
 //crear y proyectar fichero en memoria compartida

@@ -16,14 +16,14 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
-
-void* hilo_comandos(void* d)
+struct DatosHiloCliente
 {
-  CMundoServidor* p = (CMundoServidor*) d;
-  p->RecibeComandosJugador();
-  
-  return NULL;
-}
+	CMundoServidor* mundo;
+	int indice;
+};
+
+void* hilo_comandos(void* d);
+void* hilo_conexiones(void* d);
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -37,8 +37,9 @@ CMundoServidor::CMundoServidor()
 CMundoServidor::~CMundoServidor()
 {
 	close(fd);
-	close(fdServidorCliente);
-	close(fdClienteServidor);
+	for (int i = 0; i < conexiones.size(); i++)
+	  conexiones[i].Close();
+	servidor.Close();
 }
 
 void CMundoServidor::InitGL()
@@ -199,8 +200,11 @@ void CMundoServidor::OnTimer(int value)
                 jugador2.y2,
                 puntos1,
                 puntos2);
-
-        write(fdServidorCliente, cad, strlen(cad) + 1);
+                
+          for (int i = 0; i < conexiones.size(); i++)
+          {
+            conexiones[i].Send(cad, strlen(cad) + 1);
+          }
 
 }
 
@@ -220,29 +224,18 @@ void CMundoServidor::OnKeyboardDown(unsigned char key, int x, int y)
 
 void CMundoServidor::Init()
 {
-// FIFO servidor -> cliente
-    unlink("/tmp/fifo_servidor_cliente");
 
-    if (mkfifo("/tmp/fifo_servidor_cliente", 0666) < 0)
-      {
-          perror("Error al crear la FIFO servidor-cliente");
-      }
+char ip[] = "127.0.0.1";
+int puerto = 2000;
 
-    fdServidorCliente = open("/tmp/fifo_servidor_cliente", O_WRONLY);
-
-    if (fdServidorCliente < 0)
-    {
-      perror("Error al abrir la FIFO servidor-cliente");
-    }
-
-fdClienteServidor = open("/tmp/fifo_cliente_servidor", O_RDONLY);
-
-if (fdClienteServidor < 0)
+if (servidor.InitServer(ip, puerto) == SOCKET_ERROR)
 {
-    perror("Error al abrir la FIFO cliente-servidor");
+  perror("Error al iniciar el servidor");
+  exit(1);
 }
 
-pthread_create(&thid1, NULL, hilo_comandos, this);
+pthread_create(&thidConexiones, NULL, hilo_conexiones, this);
+
 
 //apertura de la fifo
 	fd = open ("/tmp/fifo_tenis", O_WRONLY);
@@ -282,7 +275,7 @@ pthread_create(&thid1, NULL, hilo_comandos, this);
 	jugador2.x2=6;jugador2.y2=1;
 }
 
-void CMundoServidor::RecibeComandosJugador()
+void CMundoServidor::RecibeComandosJugador(int indice)
 {
 	while (1)
 	{
@@ -290,14 +283,75 @@ void CMundoServidor::RecibeComandosJugador()
 
 		char cad[100];
 
-		read(fdClienteServidor, cad, sizeof(cad));
+		conexiones[indice].Receive(cad, sizeof(cad));
 
 		unsigned char key;
 		sscanf(cad, "%c", &key);
+		
+		// printf("Cliente %d envia tecla: %c\n", indice, key);
 
-		if (key == 's') jugador1.velocidad.y = -4;
-		if (key == 'w') jugador1.velocidad.y = 4;
-		if (key == 'l') jugador2.velocidad.y = -4;
-		if (key == 'o') jugador2.velocidad.y = 4;
+		// Cliente 0 controla al jugador 1
+		if (indice == 0)
+		{
+			if (key == 's') jugador1.velocidad.y = -4;
+			if (key == 'w') jugador1.velocidad.y = 4;
+		}
+
+		// Cliente 1 controla al jugador 2
+		if (indice == 1)
+		{
+			if (key == 'l') jugador2.velocidad.y = -4;
+			if (key == 'o') jugador2.velocidad.y = 4;
+		}
+	}
+}
+
+
+void* hilo_comandos(void* d)
+{
+	DatosHiloCliente* datos = (DatosHiloCliente*) d;
+
+	CMundoServidor* p = datos->mundo;
+	int indice = datos->indice;
+
+	delete datos;
+
+	p->RecibeComandosJugador(indice);
+
+	return NULL;
+}
+
+void* hilo_conexiones(void* d)
+{
+    CMundoServidor* p = (CMundoServidor*) d;
+    p->GestionaConexiones();
+
+    return NULL;
+}
+
+void CMundoServidor::GestionaConexiones()
+{
+	while (1)
+	{
+		Socket nuevaConexion = servidor.Accept();
+
+		char nombre[100];
+		nuevaConexion.Receive(nombre, sizeof(nombre));
+
+		conexiones.push_back(nuevaConexion);
+		nombres.push_back(nombre);
+
+		int indice = conexiones.size() - 1;
+
+		printf("Cliente conectado: %s. Indice: %d\n",
+		       nombre, indice);
+
+		DatosHiloCliente* datos = new DatosHiloCliente;
+		datos->mundo = this;
+		datos->indice = indice;
+
+		pthread_t hilo;
+		pthread_create(&hilo, NULL, hilo_comandos, datos);
+		pthread_detach(hilo);
 	}
 }
